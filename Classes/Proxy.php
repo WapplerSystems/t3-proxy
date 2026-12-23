@@ -154,6 +154,21 @@ class Proxy implements LoggerAwareInterface
         }
     }
 
+    /**
+     * The plugins rewrite the HTML of a successful response. A 404, a redirect or a
+     * non-HTML body (image, empty response) is never rendered, so they are skipped there.
+     */
+    private function dispatchCompleted(): void
+    {
+        if ($this->response->getStatusCode() !== 200 || !$this->response->isDomLoaded()) {
+            return;
+        }
+        $this->dispatch('request.complete', new ProxyEvent([
+            'request' => $this->request,
+            'response' => $this->response
+        ]));
+    }
+
     private function getCacheIdentifier(Request $request): string
     {
         return 'proxy_' . md5($request->getUrl());
@@ -195,10 +210,7 @@ class Proxy implements LoggerAwareInterface
                         $this->response->headers->set($name, $value);
                     }
 
-                    $this->dispatch('request.complete', new ProxyEvent([
-                        'request' => $this->request,
-                        'response' => $this->response
-                    ]));
+                    $this->dispatchCompleted();
 
                     return $this->response;
                 }
@@ -303,11 +315,11 @@ class Proxy implements LoggerAwareInterface
                 'curlRedirectCount' => $curlInfo['redirect_count'] ?? 0,
             ]);
 
-            if ($contentLength === 0) {
+            // An empty body is normal for redirects and many error responses.
+            if ($contentLength === 0 && $this->response->getStatusCode() === 200) {
                 $this->logger?->warning('Proxy received empty response body', [
                     'url' => $this->request->getUri(),
                     'statusCode' => $this->response->getStatusCode(),
-                    'responseHeaders' => $this->response->headers->all(),
                 ]);
             }
 
@@ -342,10 +354,7 @@ class Proxy implements LoggerAwareInterface
             ]);
         }
 
-        $this->dispatch('request.complete', new ProxyEvent([
-            'request' => $this->request,
-            'response' => $this->response
-        ]));
+        $this->dispatchCompleted();
 
         return $this->response;
     }

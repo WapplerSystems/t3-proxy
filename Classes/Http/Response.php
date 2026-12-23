@@ -74,6 +74,8 @@ class Response
 
     private $dom;
 
+    private bool $domLoaded = false;
+
 
     public function __construct($content = '', $status = 200, $headers = [])
     {
@@ -108,11 +110,13 @@ class Response
     public function setContent($content)
     {
         $this->content = (string)$content;
+        $this->domLoaded = false;
         if ($this->content === '') {
             return;
         }
         try {
             $this->dom->loadStr($this->content);
+            $this->domLoaded = true;
         } catch (ChildNotFoundException | CircularException | ContentLengthException | LogicalException | StrictException $e) {
             // DOM parsing failed - content may not be HTML
         }
@@ -124,9 +128,12 @@ class Response
     }
 
     public function getBody() {
-        /** @var Dom\Node\InnerNode $body */
+        if (!$this->domLoaded) {
+            return '';
+        }
+        /** @var Dom\Node\InnerNode|null $body */
         $body = $this->dom->find('body',0);
-        return $body->innerhtml;
+        return $body?->innerhtml ?? '';
     }
 
     public function sendHeaders()
@@ -167,6 +174,15 @@ class Response
     public function getDom(): Dom
     {
         return $this->dom;
+    }
+
+    /**
+     * True if the content was parsed into the DOM. Plugins must not touch getDom() otherwise:
+     * an unloaded DOM throws a NotLoadedException on every find().
+     */
+    public function isDomLoaded(): bool
+    {
+        return $this->domLoaded;
     }
 
 }
