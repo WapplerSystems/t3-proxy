@@ -68,7 +68,9 @@ class ProxyController extends ActionController implements LoggerAwareInterface
         } catch (\Exception $e) {
             $this->logger?->error('Proxy request failed', [
                 'url' => $url,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
+                'exceptionClass' => get_class($e),
+                'file' => $e->getFile() . ':' . $e->getLine(),
             ]);
 
             $errorResponse = GeneralUtility::makeInstance(ErrorController::class)->pageNotFoundAction(
@@ -78,11 +80,18 @@ class ProxyController extends ActionController implements LoggerAwareInterface
             throw new ImmediateResponseException($errorResponse, 1590468229);
         }
 
-        if ($response->getStatusCode() !== 200) {
-            $this->logger?->warning('Proxy received non-200 response', [
-                'url' => $url,
-                'statusCode' => $response->getStatusCode()
-            ]);
+        $statusCode = $response->getStatusCode();
+        // A 200 without parseable HTML (an image or an empty body behind a wrong link) is
+        // treated like a missing document, as getBody() needs the DOM.
+        if ($statusCode !== 200 || !$response->isDomLoaded()) {
+            // Missing documents (4xx) are expected: outdated links and crawlers. Only a failing
+            // upstream (5xx) is worth a warning. Headers are left out, they bloat the log.
+            $context = ['url' => $url, 'statusCode' => $statusCode];
+            if ($statusCode >= 500) {
+                $this->logger?->warning('Proxy received non-200 response', $context);
+            } else {
+                $this->logger?->info('Proxy received non-200 response', $context);
+            }
 
             $message = 'No entry found!';
             $errorResponse = GeneralUtility::makeInstance(ErrorController::class)->pageNotFoundAction(
